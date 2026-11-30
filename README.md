@@ -80,7 +80,8 @@ and needs no restart. Editing `serve-site.cjs` does need one (kill the `:8082`
 listener and the watchdog picks it back up).
 
 [loomhozer.ca/tno-artist](https://loomhozer.ca/tno-artist/) is Trust No One's
-artist build, read straight from `../Brackeys GameJam/Build/Artist`. It is a live
+artist build, read straight from `../Trust No One/Build/Artist`, which
+loomhozer.ca#trustnoone frames too. It is a live
 build: `serve-site.cjs` polls that folder and republishes it into `dist/` within a
 minute of a new build landing, under content-hashed names so no cache holds the
 old one. Netlify never has the folder, so it is self-hosted only.

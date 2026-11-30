@@ -9,6 +9,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { GAMES, gameDir } from "../vite.config.ts";
+
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), "utf8");
 
@@ -55,8 +57,10 @@ test("each hidden build is a live, unwrapped game served at its page's build URL
   }
 });
 
-test("Trust No One's hidden build is the game's own WebGL build folder", () => {
-  assert.match(read("vite.config.ts"), /slug: "trustnoone", dir: "\.\.\/Brackeys GameJam\/Build\/WebGL"/);
+test("Trust No One's hidden build is the artist build in the game's own folder", () => {
+  const game = GAMES.find((g) => g.slug === "trustnoone");
+  assert.equal(path.basename(gameDir(game)), "Artist");
+  assert.ok(fs.existsSync(path.join(gameDir(game), "index.html")), gameDir(game));
 });
 
 test("nothing else on the site links to a hidden page or its build", () => {

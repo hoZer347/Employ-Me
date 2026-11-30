@@ -30,11 +30,11 @@ export const GAMES: Game[] = [
   { slug: "trust-no-one", dir: "Trust No One Build", wrapper: true },
   { slug: "brrreak-it-down", dir: "Brrreak it Down Build", wrapper: true },
   // Trust No One with the artist kit on, straight out of the game's own build folder.
-  { slug: "tno-artist", dir: "../Brackeys GameJam/Build/Artist", wrapper: false, live: true },
+  { slug: "tno-artist", dir: "../Trust No One/Build/Artist", wrapper: false, live: true },
   // SHIFT, framed by the unlinked loomhozer.ca#SHIFT page in src/shift.ts.
   { slug: "shift", dir: "SHIFT Build", wrapper: false, live: true },
-  // Trust No One as last built, framed by the unlinked loomhozer.ca#trustnoone page in src/trustnoone.ts.
-  { slug: "trustnoone", dir: "../Brackeys GameJam/Build/WebGL", wrapper: false, live: true },
+  // Trust No One's artist build, framed by the unlinked loomhozer.ca#trustnoone page in src/trustnoone.ts.
+  { slug: "trustnoone", dir: "../Trust No One/Build/Artist", wrapper: false, live: true },
 ];
 export const gameDir = (game: Game) => path.resolve(import.meta.dirname, game.dir);
 // Where the build is served/emitted: a sibling /<slug>-build for wrapper games
