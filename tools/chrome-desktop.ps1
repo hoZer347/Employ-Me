@@ -31,6 +31,14 @@
 # cannot leave and Ctrl+Alt+Del then Cancel returns them to. It restarts the
 # browser on the human's own desktop instead, same profile and port, so a
 # sign-in made there is the hidden browser's sign-in too.
+#
+# "The human's own desktop" is the input desktop, looked up at run time, never
+# the caller's: a task agent runs on a hidden desktop of its own, and a plain
+# Start-Process would put the window there. -Show creates Chrome on the input
+# desktop through the same CreateProcess path as the hidden start, and fails
+# unless a visible Chrome window for the port is then on that desktop. When the
+# input desktop cannot be opened, as on the lock screen, it fails rather than
+# fall back to the caller's.
 
 [CmdletBinding()]
 param(
@@ -84,12 +92,62 @@ public static extern bool CreateProcess(
 
 [DllImport("kernel32.dll", SetLastError = true)]
 public static extern bool CloseHandle(IntPtr h);
+
+public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+
+[DllImport("user32.dll", SetLastError = true)]
+static extern IntPtr OpenInputDesktop(int flags, bool inherit, uint access);
+
+[DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+static extern bool GetUserObjectInformation(IntPtr obj, int index, System.Text.StringBuilder info, int length, out int needed);
+
+[DllImport("user32.dll")]
+static extern bool EnumDesktopWindows(IntPtr desktop, EnumProc proc, IntPtr lParam);
+
+[DllImport("user32.dll")]
+static extern bool IsWindowVisible(IntPtr hWnd);
+
+[DllImport("user32.dll")]
+static extern int GetWindowThreadProcessId(IntPtr hWnd, out int pid);
+
+const uint DesktopReadObjects = 0x0001;
+const int UoiName = 2;
+const int NameChars = 256;
+
+// The name of the desktop the user is looking at, without the window station.
+public static string InputDesktopName() {
+  IntPtr input = OpenInputDesktop(0, false, DesktopReadObjects);
+  if (input == IntPtr.Zero)
+    throw new InvalidOperationException("the input desktop cannot be opened (locked screen?), win32 " + Marshal.GetLastWin32Error());
+  try {
+    var name = new System.Text.StringBuilder(NameChars);
+    int needed;
+    if (!GetUserObjectInformation(input, UoiName, name, name.Capacity * 2, out needed))
+      throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    return name.ToString();
+  } finally { CloseDesktop(input); }
+}
+
+// Ids of the processes owning a visible top-level window on the desktop.
+public static int[] VisibleWindowPids(IntPtr desktop) {
+  var pids = new System.Collections.Generic.List<int>();
+  EnumDesktopWindows(desktop, (h, l) => {
+    int pid;
+    if (IsWindowVisible(h)) {
+      GetWindowThreadProcessId(h, out pid);
+      pids.Add(pid);
+    }
+    return true;
+  }, IntPtr.Zero);
+  return pids.ToArray();
+}
 '@
 }
 
 # Every DESKTOP_* right, which covers creating windows on it and switching to it.
 $ACCESS = 0x01FF
 $CREATE_NEW_CONSOLE = 0x00000010
+$READ_ACCESS = 0x0041
 
 function Win32Error { [Runtime.InteropServices.Marshal]::GetLastWin32Error() }
 
@@ -179,14 +237,42 @@ function Assert-Idle {
   }
 }
 
+# Binds the process to the named desktop for its lifetime and returns its pid.
+function Start-Chrome([string]$DesktopName, [string]$ExtraArgs) {
+  $si = New-Object Win.Desktops+STARTUPINFO
+  $si.cb = [Runtime.InteropServices.Marshal]::SizeOf([type][Win.Desktops+STARTUPINFO])
+  $si.lpDesktop = "WinSta0\$DesktopName"
+  $pi = New-Object Win.Desktops+PROCESS_INFORMATION
+  $cmdLine = New-Object Text.StringBuilder("`"$chrome`" $chromeArgs $ExtraArgs")
+  $ok = [Win.Desktops]::CreateProcess(
+    [IntPtr]::Zero, $cmdLine, [IntPtr]::Zero, [IntPtr]::Zero, $false,
+    $CREATE_NEW_CONSOLE, [IntPtr]::Zero, [IntPtr]::Zero, [ref]$si, [ref]$pi)
+  if (-not $ok) { throw "CreateProcess failed (win32 $(Win32Error))" }
+  [void][Win.Desktops]::CloseHandle($pi.hThread)
+  [void][Win.Desktops]::CloseHandle($pi.hProcess)
+  $pi.dwProcessId
+}
+
+function Test-WindowOnDesktop([string]$DesktopName) {
+  $handle = [Win.Desktops]::OpenDesktop($DesktopName, 0, $false, $READ_ACCESS)
+  if ($handle -eq [IntPtr]::Zero) { return $false }
+  try {
+    $owners = [Win.Desktops]::VisibleWindowPids($handle)
+    [bool](Get-PortChrome | Where-Object { $owners -contains [int]$_.ProcessId })
+  } finally { [void][Win.Desktops]::CloseDesktop($handle) }
+}
+
 if ($Show) {
   Assert-Idle
+  $target = [Win.Desktops]::InputDesktopName()
   Close-Browser
-  Start-Process -FilePath $chrome -ArgumentList "$chromeArgs $Url"
+  [void](Start-Chrome $target $Url)
   $deadline = (Get-Date).AddSeconds($LAUNCH_TIMEOUT_S)
   while (-not (Test-Endpoint) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds $POLL_MS }
-  if (-not (Test-Endpoint)) { throw "chrome did not open port $Port on the desktop" }
-  Write-Output "chrome is a normal window on your desktop; -Hide -Force puts it back when signed in"
+  if (-not (Test-Endpoint)) { throw "chrome did not open port $Port on desktop '$target'" }
+  while (-not (Test-WindowOnDesktop $target) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds $POLL_MS }
+  if (-not (Test-WindowOnDesktop $target)) { throw "chrome is running on port $Port but has no visible window on desktop '$target' after $LAUNCH_TIMEOUT_S s" }
+  Write-Output "chrome is a normal window on your desktop '$target'; -Hide -Force puts it back when signed in"
   return
 }
 
@@ -210,24 +296,12 @@ if ($handle -eq [IntPtr]::Zero) {
   throw "could not open or create desktop '$Desktop' (win32 $(Win32Error))"
 }
 
-$si =New-Object Win.Desktops+STARTUPINFO
-$si.cb = [Runtime.InteropServices.Marshal]::SizeOf([type][Win.Desktops+STARTUPINFO])
-$si.lpDesktop = "WinSta0\$Desktop"
-$pi = New-Object Win.Desktops+PROCESS_INFORMATION
-
 # Nobody on the hidden desktop listens, so pages there, such as replays with music, stay silent.
-$cmdLine = New-Object Text.StringBuilder("`"$chrome`" $chromeArgs --mute-audio")
-$ok = [Win.Desktops]::CreateProcess(
-  [IntPtr]::Zero, $cmdLine, [IntPtr]::Zero, [IntPtr]::Zero, $false,
-  $CREATE_NEW_CONSOLE, [IntPtr]::Zero, [IntPtr]::Zero, [ref]$si, [ref]$pi)
-
-if (-not $ok) {
-  $err = Win32Error
+try { $chromePid = Start-Chrome $Desktop '--mute-audio' }
+catch {
   [void][Win.Desktops]::CloseDesktop($handle)
-  throw "CreateProcess failed (win32 $err)"
+  throw
 }
-[void][Win.Desktops]::CloseHandle($pi.hThread)
-[void][Win.Desktops]::CloseHandle($pi.hProcess)
 
 # Hold the desktop handle until Chrome has a thread on it, otherwise the object
 # is destroyed the moment this script's last reference goes away. Watching the
@@ -237,7 +311,7 @@ $deadline = (Get-Date).AddSeconds($LAUNCH_TIMEOUT_S)
 do {
   Start-Sleep -Milliseconds $POLL_MS
   $ws = Test-Endpoint
-  $alive = $null -ne (Get-Process -Id $pi.dwProcessId -ErrorAction SilentlyContinue)
+  $alive = $null -ne (Get-Process -Id $chromePid -ErrorAction SilentlyContinue)
 } while (-not $ws -and $alive -and (Get-Date) -lt $deadline)
 
 [void][Win.Desktops]::CloseDesktop($handle)
@@ -251,5 +325,5 @@ relaying its arguments. Close that Chrome, or pass a different -UserDataDir.
 "@
 }
 
-Write-Output "chrome pid $($pi.dwProcessId) on desktop '$Desktop', profile $UserDataDir"
+Write-Output "chrome pid $($chromePid) on desktop '$Desktop', profile $UserDataDir"
 Write-Output $ws

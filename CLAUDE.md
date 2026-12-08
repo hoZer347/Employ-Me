@@ -74,13 +74,15 @@ it rather than retrying.
 - `powershell -NoProfile -ExecutionPolicy Bypass -File
   "C:\Users\3hoze\Desktop\website\tools\chrome-desktop.ps1" -Show -Url <url>`
   restarts the browser as a normal window on the human's desktop, same profile
-  and port, which is how they sign in to a site. `-Hide` closes it cleanly and
-  restarts it hidden; run it once the sign-in shows over CDP. Both restart the
-  browser other sessions share, so both refuse while it has pages open; pass
-  `-Force` only once those are known to be idle, as with `-Hide` straight
-  after a sign-in. Never switch the
-  display to the browser's desktop: it has no shell, and the human is stranded
-  on a black screen. `-Stop` closes only the browser on port 9333.
+  and port, which is how they sign in to a site. The desktop is the input
+  desktop, resolved at run time, not the caller's (task agents run on a hidden
+  one); the script fails, rather than claim success, if the input desktop
+  cannot be opened or no visible Chrome window appears on it. `-Hide` closes
+  it cleanly and restarts it hidden; run it once the sign-in shows over CDP.
+  Both restart the browser other sessions share, so both refuse while it has
+  pages open; pass `-Force` only once those are known to be idle, as with
+  `-Hide` straight after a sign-in. Never switch the display to the browser's
+  desktop: it has no shell, and the human is stranded on a black screen. `-Stop` closes only the browser on port 9333.
 - `tools/cdp.mjs` drives the same browser over CDP without the MCP server
   (`CDP_PORT` defaults to 9333). Use it when the MCP route is unavailable.
 - Do **not** kill that Chrome or an MCP server attached to it. Other live
