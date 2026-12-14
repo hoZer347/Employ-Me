@@ -1,61 +1,31 @@
-# Netlify build & deploy configuration
+# The Netlify site is loomhozer.ca's backup. tools/netlify-backup.mjs deploys
+# dist/ to it from the machine that serves the site, because the game and demo
+# builds dist/ carries are git-ignored and Netlify could not build them. These
+# settings only apply to that deploy.
 [build]
   command = "npm run build"
   publish = "dist"
 
-# Gobspin ships its big assets Brotli-precompressed (.br). Netlify passes .br
-# through untouched, so we declare the encoding here and pin the *decoded*
-# Content-Type; the browser then transparently decompresses and Unity's loader
-# receives the bytes it expects. The companion bundler in vite.config.ts ships
-# these files as-is (it only decodes .gz). The .loader.js is uncompressed and
-# needs no header. Its themed /gobspin/ loader page frames the build served
-# from /gobspin-build.
-[[headers]]
-  for = "/gobspin-build/Build/gobspin.data.br"
-  [headers.values]
-    Content-Encoding = "br"
-    Content-Type = "application/octet-stream"
-
-[[headers]]
-  for = "/gobspin-build/Build/gobspin.framework.js.br"
-  [headers.values]
-    Content-Encoding = "br"
-    Content-Type = "application/javascript"
-
-[[headers]]
-  for = "/gobspin-build/Build/gobspin.wasm.br"
-  [headers.values]
-    Content-Encoding = "br"
-    Content-Type = "application/wasm"
-
-# Brrreak it Down is the build published on itch.io, mirrored here; Brotli too.
-[[headers]]
-  for = "/brrreak-it-down-build/Build/brrreak-it-down.data.br"
-  [headers.values]
-    Content-Encoding = "br"
-    Content-Type = "application/octet-stream"
-
-[[headers]]
-  for = "/brrreak-it-down-build/Build/brrreak-it-down.framework.js.br"
-  [headers.values]
-    Content-Encoding = "br"
-    Content-Type = "application/javascript"
-
-[[headers]]
-  for = "/brrreak-it-down-build/Build/brrreak-it-down.wasm.br"
-  [headers.values]
-    Content-Encoding = "br"
-    Content-Type = "application/wasm"
+# The precompressed game builds (.br, and a live build's .gz) get their
+# Content-Encoding and inner Content-Type from the _headers file the deploy
+# writes into dist/, one entry per file, since their names change with each
+# build.
 
 # Loom's web build runs on pthreads, which need SharedArrayBuffer, which the
 # browser only hands to a cross-origin isolated page. The engine is framed, and
 # isolation only reaches a frame whose parent is isolated too, so every page
-# gets the pair. Netlify merges these with the per-path blocks above.
+# gets the pair. Netlify merges these with the per-file entries in _headers.
 [[headers]]
   for = "/*"
   [headers.values]
     Cross-Origin-Opener-Policy = "same-origin"
     Cross-Origin-Embedder-Policy = "require-corp"
+
+# Vite names its bundles by content, so they never change under one name.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
 
 # Text edits the host made in the page are stored here rather than in the
 # source modules, so they ship as data and have to revalidate. Netlify runs no
@@ -68,8 +38,7 @@
 
 # SPA fallback: serve index.html for any route so client-side
 # navigation works on direct loads / refreshes. Not forced, so the real
-# /<slug>-build/* static assets above are served
-# directly, not rewritten.
+# static assets are served directly, not rewritten.
 [[redirects]]
   from = "/*"
   to = "/index.html"

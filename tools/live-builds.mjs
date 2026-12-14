@@ -7,6 +7,9 @@
 // Loom's inputs change and settle, tools/loom-demos.mjs rebuilds and proves
 // them, and only a proven build is republished. One that fails is not retried
 // until the inputs change again.
+//
+// Each poll ends by keeping the Netlify backup in step with whatever dist/ now
+// holds, through tools/netlify-backup.mjs.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -22,6 +25,7 @@ import {
   gameDir,
   newestMtime,
 } from "../vite.config.ts";
+import { backup } from "./netlify-backup.mjs";
 import { loomRebuildDue, loomStamp, newestLoomInput, provenLoomDemos, replaceLoomDemos } from "./loom-demos.mjs";
 
 // Also how long a build folder must sit unchanged before it is taken as finished.
@@ -93,9 +97,11 @@ export function due(previousMtime, newestMtime, sourceVersion, publishedVersion)
 
 /**
  * Polls every live build and republishes the ones that differ from what `root`
- * holds, and rebuilds the Loom demos in `demos` from `loom` as it changes.
+ * holds, rebuilds the Loom demos in `demos` from `loom` as it changes, and
+ * then deploys `root` to the backup once it has settled.
  */
 export function watch(root, demos = path.join(HERE, DEMOS_DIR), loom = LOOM) {
+  const tickBackup = backup(root);
   const lastSeen = new Map();
   const stampFile = path.join(demos, LOOM_STAMP);
   let loomSeen = null;
@@ -139,6 +145,7 @@ export function watch(root, demos = path.join(HERE, DEMOS_DIR), loom = LOOM) {
     }
     try {
       await tickLoom();
+      await tickBackup();
     } finally {
       busy = false;
     }
