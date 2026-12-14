@@ -35,7 +35,8 @@ const INDENT = "\t";
 /**
  * Fills `code` with the file at `file` under `base`, coloured in `colors`, and
  * from then on compiles each edit to it in the player in `iframe`, writing why
- * one did not compile into `error`.
+ * one did not compile into `error`. Aborting `signal` detaches it; attaching
+ * again to a box that has text keeps that text and sends it to the new player.
  */
 export async function attachShaderEditor(
   code: HTMLTextAreaElement,
@@ -44,10 +45,15 @@ export async function attachShaderEditor(
   iframe: HTMLIFrameElement,
   base: string,
   file: string,
+  signal?: AbortSignal,
 ): Promise<void> {
-  const res = await fetch(`${base}/${file}`, { cache: "no-store" });
-  code.value = res.ok ? await res.text() : "";
-  code.disabled = !res.ok;
+  const edited = code.value !== "";
+  if (!edited) {
+    const res = await fetch(`${base}/${file}`, { cache: "no-store" });
+    code.value = res.ok ? await res.text() : "";
+    code.disabled = !res.ok;
+  }
+  if (signal?.aborted) return;
 
   // A trailing newline holds the copy's last line open, as the box does.
   const paint = () => {
@@ -58,18 +64,19 @@ export async function attachShaderEditor(
   const player = () => iframe.contentWindow as LoomWindow | null;
   let listening: Window | null = null;
   let settle = 0;
-  let sent = code.value;
+  let sent = edited ? "" : code.value;
 
   const listen = (win: Window) => {
     if (listening === win) return;
     listening = win;
     win.addEventListener("loomshader", (event) => {
-      const edited = (event as CustomEvent<ShaderEdited>).detail;
-      if (edited.path === file) error.textContent = edited.error;
+      const result = (event as CustomEvent<ShaderEdited>).detail;
+      if (result.path === file) error.textContent = result.error;
     });
   };
 
   const send = () => {
+    if (signal?.aborted) return;
     const win = player();
     if (!win?.Module?.initialized) {
       settle = window.setTimeout(send, RETRY_MS);
@@ -85,12 +92,15 @@ export async function attachShaderEditor(
     paint();
     window.clearTimeout(settle);
     settle = window.setTimeout(send, SETTLE_MS);
-  });
+  }, { signal });
 
   code.addEventListener("keydown", (event) => {
     if (event.key !== "Tab" || event.shiftKey) return;
     event.preventDefault();
     code.setRangeText(INDENT, code.selectionStart, code.selectionEnd, "end");
     code.dispatchEvent(new Event("input"));
-  });
+  }, { signal });
+
+  signal?.addEventListener("abort", () => window.clearTimeout(settle));
+  if (edited) send();
 }

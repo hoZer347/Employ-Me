@@ -7,7 +7,7 @@ import { draftLeagueSectionHTML } from "./draft-league";
 import { JAM_GAMES } from "./games";
 import { TOOLS, toolCardHTML } from "./tools";
 import { DEMOS, DEMOS_BASE, ENGINE, SHADER_DEMOS } from "./engine";
-import { mountEngineFrame } from "./engine-frame";
+import { framedStage, mountEngineFrame } from "./engine-frame";
 import { COLORS } from "./glsl";
 import { attachShaderEditor } from "./shader-editor";
 import { loadOverrides, mountEditor } from "./editable";
@@ -244,60 +244,23 @@ app.innerHTML = `
 
 // --- Framed builds ----------------------------------------------------------
 
-// Each Loom demo runs a loop of its own, so none is loaded until the Engine tab
-// is opened. Once loaded they stay: a hidden panel means their iframes'
-// documents are not rendered, and a document that is not rendered is served no
-// animation frames, so each loop idles by itself and picks up again when the
-// tab comes back.
-interface FramedBuild {
-  loaded: Promise<void>;
-}
-
-/**
- * Loads the build into `#<stageId>` the first time its tab is shown, and
- * follows the tab from then on.
- */
-function lazyFrame(
-  stageId: string,
-  mount: (stage: HTMLElement, progress: (fraction: number) => void) => Promise<FramedBuild>,
-): (shown: boolean) => void {
-  let started = false;
-
-  return (shown) => {
-    if (!shown || started) return;
-    started = true;
-
-    const stage = app.querySelector<HTMLDivElement>(`#${stageId}`)!;
-    const status = stage.querySelector<HTMLDivElement>(".js-frame-status")!;
-    const bar = status.querySelector<HTMLDivElement>(".js-frame-progress")!;
-    const progress = (fraction: number) => {
-      bar.style.width = `${fraction * 100}%`;
-      bar.classList.toggle("animate-pulse", fraction >= 1);
-    };
-
-    void (async () => {
-      const { loaded } = await mount(stage, progress);
-      loaded.then(() => status.remove());
-
-      // Safety net: if it hasn't come up after a while, say so.
-      window.setTimeout(() => {
-        if (!status.isConnected) return;
-        status.innerHTML = `<p class="text-sm text-slate-300">Still starting up.</p>`;
-      }, 30000);
-    })();
-  };
-}
+// Each Loom demo runs a loop of its own that hidden or offscreen frames do not
+// stop, so framedStage mounts a demo when its stage nears the viewport on the
+// Engine tab, pauses it unless on screen, and removes it once the tab has been
+// left for a while. A shader demo's editor follows its frame.
+const stageOf = (slug: string) => app.querySelector<HTMLDivElement>(`#demo-stage-${slug}`)!;
 
 const DEMO_FRAMES = [
   ...DEMOS.map((demo) =>
-    lazyFrame(`demo-stage-${demo.slug}`, (stage, progress) =>
+    framedStage(stageOf(demo.slug), (stage, progress) =>
       mountEngineFrame(stage, `${DEMOS_BASE}/${demo.slug}`, demo.title, progress),
     ),
   ),
   ...SHADER_DEMOS.map((demo) =>
-    lazyFrame(`demo-stage-${demo.slug}`, async (stage, progress) => {
+    framedStage(stageOf(demo.slug), async (stage, progress) => {
       const base = `${DEMOS_BASE}/${demo.slug}`;
       const mounted = await mountEngineFrame(stage, base, demo.title, progress);
+      const detach = new AbortController();
       void attachShaderEditor(
         app.querySelector<HTMLTextAreaElement>(`#shader-code-${demo.slug}`)!,
         app.querySelector<HTMLElement>(`#shader-colors-${demo.slug}`)!,
@@ -305,8 +268,9 @@ const DEMO_FRAMES = [
         mounted.iframe,
         base,
         demo.file,
+        detach.signal,
       );
-      return mounted;
+      return { ...mounted, dispose: () => detach.abort() };
     }),
   ),
 ];
