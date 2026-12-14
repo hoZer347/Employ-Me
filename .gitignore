@@ -12,6 +12,7 @@ dist/
 /Trust No One Full Build/
 /Brrreak it Down Build/
 /SHIFT Build/
+/* Build.zip
 
 # Loom's WebAssembly builds of its demos, produced by build-loom.sh. Same
 # story as the Unity builds: large, and regenerable.
@@ -27,6 +28,7 @@ dist/
 
 # Logs
 *.log
+*.stackdump
 npm-debug.log*
 
 # Editor / OS
