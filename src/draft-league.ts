@@ -16,10 +16,10 @@ export const DRAFT_LEAGUE = {
   tagline:
     "A self-hosted platform that runs a Pokemon draft league end to end: a snake draft on a live clock, a round-robin season, real battles on a private Pokemon Showdown server, and per-mon stats scraped out of every replay.",
   shots: [
-    "/draft-league/draft.png",
-    "/draft-league/scoreboard.png",
-    "/draft-league/teams.png",
-    "/draft-league/stats.png",
+    "/draft-league/draft.webp",
+    "/draft-league/scoreboard.webp",
+    "/draft-league/teams.webp",
+    "/draft-league/stats.webp",
   ] as const,
   features: [
     {
