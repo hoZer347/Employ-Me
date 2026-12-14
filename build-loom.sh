@@ -26,6 +26,11 @@ DEMOS=(
   PixelPass:pixel-pass
 )
 
+# Neither a demo nor the player sets a thread ID, so the pool needs no lanes.
+# An engine without the switch keeps its full pool.
+LEAN=()
+grep -q '\$Lean' "$LOOM/play-web.ps1" && LEAN=(-Lean)
+
 # Builds the project at $1, with its scene at $2, into a web folder beside it.
 # Each is built from a copy, since the build leaves a Build folder in the
 # project it builds.
@@ -33,7 +38,8 @@ play_web() {
   powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$LOOM/play-web.ps1")" \
     -Project "$(cygpath -w "$1")" \
     -Scene "$(cygpath -w "$1/$2")" \
-    -Output "$(cygpath -w "$(dirname "$1")/web")"
+    -Output "$(cygpath -w "$(dirname "$1")/web")" \
+    "${LEAN[@]}"
 }
 
 # Its page and files, without the player it was linked into.
