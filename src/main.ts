@@ -391,7 +391,12 @@ const GLYPHS =
 const FONT_SIZE = 16;
 const TRAIL = 22; // glyphs drawn behind each head, fading out
 const TRAIL_GAP = FONT_SIZE; // spacing between trail glyphs (keeps trails long when slow)
-const BASE_VY = 1.0; // base fall speed in px/frame — gentle, like the original
+const REFERENCE_FPS = 60; // the frame rate the original per-frame speeds were tuned at
+const BASE_VY = 1.0 * REFERENCE_FPS; // base fall speed in px/second — gentle, like the original
+const MAX_DRAW_FPS = 30;
+const MS_PER_SECOND = 1000;
+const DRAW_INTERVAL_MS = MS_PER_SECOND / MAX_DRAW_FPS;
+const MAX_DT_SECONDS = 0.1; // a tab returning from the background must not jump the rain
 
 type TrailPoint = { x: number; y: number; c: string };
 interface Particle {
@@ -505,12 +510,12 @@ function resizeMatrix() {
   });
 }
 
-function drawMatrix() {
+function drawMatrix(dt: number) {
   // Fully transparent layer so the page background shows between glyphs.
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   for (const p of particles) {
-    p.y += p.vy; // straight-down fall, behind the content
+    p.y += p.vy * dt; // straight-down fall, behind the content
 
     if (p.y > canvas.height + FONT_SIZE) respawn(p);
 
@@ -532,9 +537,39 @@ function drawMatrix() {
 // Watching the canvas rather than the window: on a browser without
 // scrollbar-gutter the scrollbar still comes and goes as tabs are switched,
 // resizing the canvas with no resize event to hear.
-new ResizeObserver(resizeMatrix).observe(canvas);
-const loop = () => {
-  requestAnimationFrame(loop);
-  drawMatrix();
-};
-requestAnimationFrame(loop);
+new ResizeObserver(() => {
+  resizeMatrix();
+  if (rainFrame === 0) drawMatrix(0);
+}).observe(canvas);
+
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+let rainFrame = 0;
+let lastTick = 0;
+let lastDraw = 0;
+
+function rainTick(now: number) {
+  rainFrame = requestAnimationFrame(rainTick);
+  if (now < lastDraw + DRAW_INTERVAL_MS) return;
+  const dt = Math.min((now - lastTick) / MS_PER_SECOND, MAX_DT_SECONDS);
+  lastTick = now;
+  lastDraw += DRAW_INTERVAL_MS;
+  if (now - lastDraw >= DRAW_INTERVAL_MS) lastDraw = now;
+  drawMatrix(dt);
+}
+
+function syncRain() {
+  const animate = !document.hidden && !reducedMotion.matches;
+  if (animate && rainFrame === 0) {
+    lastTick = performance.now();
+    lastDraw = lastTick;
+    rainFrame = requestAnimationFrame(rainTick);
+  } else if (!animate && rainFrame !== 0) {
+    cancelAnimationFrame(rainFrame);
+    rainFrame = 0;
+  }
+  if (reducedMotion.matches) drawMatrix(0);
+}
+
+document.addEventListener("visibilitychange", syncRain);
+reducedMotion.addEventListener("change", syncRain);
+syncRain();
