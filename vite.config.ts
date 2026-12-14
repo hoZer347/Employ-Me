@@ -21,8 +21,8 @@ interface Game {
   slug: string; // URL slug and deployed asset-name prefix
   dir: string; // build folder, relative to the repo root
   wrapper: boolean;
-  // Off the gallery and off Netlify: shipped as Unity's gzip under content-hashed
-  // names, and republished by tools/live-builds.mjs whenever its folder changes.
+  // Off the gallery: shipped as Unity's gzip under content-hashed names, and
+  // republished by tools/live-builds.mjs whenever its folder changes.
   live?: boolean;
 }
 export const GAMES: Game[] = [
@@ -145,20 +145,17 @@ function serveGame(game: Game): Plugin {
 // as .gz or .br depending on the build's WebGL "Compression Format" Player
 // Setting. This player has no in-browser decompression fallback, so each asset
 // must reach the browser either already-decoded or with a matching
-// Content-Encoding header. The two formats need opposite handling on Netlify:
+// Content-Encoding header:
 //
-//   .br → ship AS-IS and declare `Content-Encoding: br` in netlify.toml. Netlify
-//         passes .br through untouched, so this is the smallest transfer and the
-//         browser decompresses it. (See the [[headers]] blocks in netlify.toml.)
-//   .gz → DECODE at build to plain bytes. Netlify auto-decompresses .gz at its
-//         edge and ignores a manual Content-Encoding header, so a .gz can't be
-//         served intact; we gunzip it and ship the uncompressed file.
-//         A live build skips that: only serve-site.cjs serves it, and Netlify
-//         never has its folder.
+//   .br → ship AS-IS with `Content-Encoding: br` declared (serve-site.cjs, and
+//         the _headers tools/netlify-backup.mjs writes), so this is the smallest
+//         transfer and the browser decompresses it.
+//   .gz → DECODE at build to plain bytes, and ship the uncompressed file.
+//         A live build skips that and ships the .gz, which serve-site.cjs and
+//         the _headers tools/netlify-backup.mjs writes both declare as gzip.
 //
 // Either way the Unity product-name prefix (e.g. "Gobspin Build", "Trust
-// No One Build") is normalized to the slug so deployed URLs (and the netlify.toml
-// header globs) stay simple, lowercase, and space-free.
+// No One Build") is normalized to the slug so deployed URLs stay simple, lowercase, and space-free.
 // Extensions Unity uses for compressed output. ".unityweb" is the default WebGL
 // asset naming and ".gz" comes from the decompression-fallback-off variant. A
 // Brotli build can also land on ".unityweb", so the caller sniffs the file

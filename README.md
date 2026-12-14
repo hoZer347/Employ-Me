@@ -1,11 +1,11 @@
 # website
 
-A Vite + TypeScript + Tailwind CSS single-page app, deployed on Netlify.
+A Vite + TypeScript + Tailwind CSS single-page app, served at loomhozer.ca with a backup on Netlify.
 
 ## Links
 
 - **Live site:** [loomhozer.ca](https://loomhozer.ca) (self-hosted, see below)
-- **Netlify mirror:** [liambrown-website.netlify.app](https://liambrown-website.netlify.app)
+- **Netlify backup:** [liambrown-website.netlify.app](https://liambrown-website.netlify.app)
 - **Netlify dashboard:** [app.netlify.com/projects/liambrown-website](https://app.netlify.com/projects/liambrown-website)
 
 ## Development
@@ -61,15 +61,13 @@ loading state with nothing behind it.
 - **Tailwind CSS v4** — utility styling via the `@tailwindcss/vite` plugin
   (configured in `vite.config.ts`; CSS entry is `src/style.css`)
 
-## Deploying to Netlify
-
-Build settings live in `netlify.toml` (`npm run build` → publish `dist/`).
+## Hosting
 
 ### Self-hosting at loomhozer.ca
 
 `loomhozer.ca` and `www.loomhozer.ca` are served from the home Windows box, not
 Netlify. `serve-site.cjs` serves `dist/` on `:8082` (SPA fallback and the Brotli
-headers from `netlify.toml`, so the Unity builds load), and the `loom-tunnel`
+headers, so the Unity builds load), and the `loom-tunnel`
 Cloudflare tunnel maps both hostnames to it (ingress in
 `%USERPROFILE%\.cloudflared\config.yml`). The Draft League watchdog on that box,
 `Pokemon Draft League\server\keep-server-up.ps1`, relaunches it within ~5s if it
@@ -84,7 +82,7 @@ artist build, read straight from `../Trust No One/Build/Artist`, which
 loomhozer.ca#trustnoone frames too. It is a live
 build: `serve-site.cjs` polls that folder and republishes it into `dist/` within a
 minute of a new build landing, under content-hashed names so no cache holds the
-old one. Netlify never has the folder, so it is self-hosted only.
+old one.
 
 ### Editing the text in the page
 
@@ -106,17 +104,21 @@ Edits are stored in `public/content-overrides.json`, keyed by where the text
 sits in the page and stamped with the markup the code renders, so an edit is
 dropped rather than misapplied once that markup moves on. Typing the original
 text back removes the entry. The file is committed, so an edit reaches the
-Netlify deploy the way any other change does: commit it and push.
+Netlify backup the way any other change does: once it is built into `dist/`.
 
-### Continuous deploys (recommended)
+### The Netlify backup
 
-Push this repo to GitHub/GitLab and connect it in the Netlify dashboard.
-Netlify reads `netlify.toml` automatically.
+[liambrown-website.netlify.app](https://liambrown-website.netlify.app) carries
+whatever `dist/` last held, for when this machine or the tunnel is down. Netlify
+cannot build the site itself, since the game and demo builds are git-ignored, so
+`tools/netlify-backup.mjs` deploys `dist/` from here as it stands. The live-builds
+poll that `serve-site.cjs` starts ends every pass with it: once `dist/` has
+changed, is whole, and has sat unchanged for a pass, it goes to production,
+whether `npm run build`, a live build or a Loom demo republish changed it. The deploy
+writes `dist/_headers` with the encoding of each precompressed file;
+`netlify.toml` adds the isolation headers, caching and the SPA fallback.
 
-### Manual deploy from the CLI
-
-```bash
-npx netlify login          # one-time auth
-npx netlify deploy         # draft deploy to a preview URL
-npx netlify deploy --prod  # deploy to production
-```
+It deploys through the repo's Netlify CLI, which needs signing in once
+(`npx netlify login`) and the site linked in `.netlify/state.json` (or
+`NETLIFY_SITE_ID`). `node tools/netlify-backup.mjs` deploys once by hand. The
+backup cannot save text edits, so it is read-only like any other remote visitor.
