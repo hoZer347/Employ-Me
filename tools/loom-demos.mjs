@@ -139,12 +139,20 @@ async function loadInTab(url, timing) {
     pending.set(id, resolve);
     socket.send(JSON.stringify({ id, method, params }));
   });
+  // Extensions and isolated worlds run in contexts of their own, whose errors are not the page's.
+  const foreign = new Set();
   socket.addEventListener("message", (event) => {
     const message = JSON.parse(event.data);
     if (message.id) pending.get(message.id)?.(message.result);
-    else if (message.method === "Runtime.consoleAPICalled" && ["error", "warning", "assert"].includes(message.params.type))
-      problems.push(message.params.args.map((arg) => arg.value ?? arg.description).join(" "));
-    else if (message.method === "Runtime.exceptionThrown")
+    else if (message.method === "Runtime.executionContextCreated") {
+      const { id, origin, auxData } = message.params.context;
+      if (auxData?.isDefault === false || origin.startsWith("chrome-extension://")) foreign.add(id);
+    }
+    else if (message.method === "Runtime.consoleAPICalled" && ["error", "warning", "assert"].includes(message.params.type)) {
+      if (!foreign.has(message.params.executionContextId))
+        problems.push(message.params.args.map((arg) => arg.value ?? arg.description).join(" "));
+    }
+    else if (message.method === "Runtime.exceptionThrown" && !foreign.has(message.params.exceptionDetails.executionContextId))
       problems.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text);
   });
 

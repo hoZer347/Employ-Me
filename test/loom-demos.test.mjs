@@ -137,7 +137,7 @@ test("the Loom demos deploy with a version.json each, giving its version and fil
   assert.deepEqual(version.sizes, { "index.html": "page".length });
 });
 
-const SHORT = { start: 2_000, run: 200, answer: 1_000 };
+const SHORT = { start: 1_000, run: 200, answer: 400 };
 
 /** A folder of demo pages, each `slug` running `script`, as the load serves them. */
 const pages = (scripts) => {
@@ -170,4 +170,49 @@ test("a demo fails on an error it logs, an exception, never starting, or hanging
     assert.match(err.message, /hung: it stopped answering/);
     return true;
   });
+});
+
+const ISOLATED_LOG_DELAY = { start: 4_000, run: 1_000, answer: 1_000 };
+const TAB_POLL_MS = 50;
+
+/** Logs an error from an isolated world of the tab showing `slug`, as an extension's content script would. */
+async function logFromIsolatedWorld(slug) {
+  const chrome = "http://127.0.0.1:9333";
+  let tab;
+  while (!tab) {
+    await new Promise((resolve) => setTimeout(resolve, TAB_POLL_MS));
+    tab = (await (await fetch(`${chrome}/json/list`)).json()).find((t) => t.url.includes(`/${slug}/index.html`));
+  }
+  const socket = new WebSocket(tab.webSocketDebuggerUrl);
+  await new Promise((resolve) => socket.addEventListener("open", resolve));
+  const pending = new Map();
+  let nextId = 1;
+  socket.addEventListener("message", (event) => {
+    const message = JSON.parse(event.data);
+    if (message.id) pending.get(message.id)?.(message.result);
+  });
+  const call = (method, params) => new Promise((resolve) => {
+    const id = nextId++;
+    pending.set(id, resolve);
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+  const { frameTree } = await call("Page.getFrameTree", {});
+  const { executionContextId } = await call("Page.createIsolatedWorld", { frameId: frameTree.frame.id, worldName: "extension" });
+  await call("Runtime.evaluate", { contextId: executionContextId, expression: "console.error('extension noise'); null" });
+  socket.close();
+}
+
+test("an error logged from an isolated world is not the demo's, while one the page logs is", async () => {
+  const dir = pages({
+    isolated: "setTimeout(() => { window.Module = { initialized: true }; }, 600);",
+    logged: "console.error('Shader compile error'); window.Module = { initialized: true };",
+  });
+  const noise = logFromIsolatedWorld("isolated");
+  await assert.rejects(loadLoomDemos(dir, ISOLATED_LOG_DELAY), (err) => {
+    assert.match(err.message, /logged: Shader compile error/);
+    assert.doesNotMatch(err.message, /isolated/);
+    assert.doesNotMatch(err.message, /extension noise/);
+    return true;
+  });
+  await noise;
 });
